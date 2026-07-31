@@ -25,6 +25,7 @@ import 'package:fast_quote/Screens/Invoice/InvoiceList/invoice_list.dart';
 import 'package:fast_quote/Screens/Invoice/InvoiceList/invoice_list_model.dart';
 import 'package:fast_quote/Screens/Invoice/InvoiceList/invoice_view.dart';
 import 'package:fast_quote/Screens/Invoice/PaidInfoList/paid_info.dart';
+import 'package:fast_quote/Screens/Leads/lead_list_screen.dart';
 import 'package:fast_quote/Screens/PaymentGateway/payment_gateway_response.dart';
 import 'package:fast_quote/Screens/Product/AddEnquiryProduct/add_enquiry_product.dart';
 import 'package:fast_quote/Screens/Product/AddInvoiceProduct/add_invoice_product.dart';
@@ -71,6 +72,7 @@ import 'package:flutter/material.dart';
 class RouteNames {
   static const String splashScreen = '/splashScreen';
   static const String homeScreen = '/homeScreen';
+  static const String leadListScreen = '/leadListScreen';
   static const String loginScreen = '/loginScreen';
   static const String forgotPasswordScreen = '/forgotPasswordScreen';
   static const String registrationScreen = '/registrationScreen';
@@ -145,6 +147,9 @@ class RouteNames {
 
       case RouteNames.homeScreen:
         return createRoute(const HomeScreen(), 0.0, 1.0);
+
+      case RouteNames.leadListScreen:
+        return createRoute(const LeadsScreen(), 0.0, 1.0);
 
       case RouteNames.loginScreen:
         return createRoute(const LoginScreen(), 0.0, 1.0);

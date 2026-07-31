@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:fast_quote/Screens/Leads/lead_list_screen.dart';
+import 'package:fast_quote/Screens/Leads/lead_model.dart';
 import 'package:fast_quote/Screens/Settings/Components/Profile/profile_provider.dart';
 import 'package:fast_quote/Utils/common_functions.dart';
 import 'package:fast_quote/Utils/constants.dart';
@@ -8,18 +10,22 @@ import 'package:fast_quote/Utils/local_shared_preferences.dart';
 import 'package:fast_quote/Utils/route_names.dart';
 import 'package:fast_quote/Widgets/Anime/fade_in_anime.dart';
 import 'package:fast_quote/Widgets/animated_dialogue.dart';
+import 'package:fast_quote/Widgets/app_bottom_nav.dart';
 import 'package:fast_quote/Widgets/no_internet_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svg/svg.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 
 import 'Auth/internet_provider.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final ValueChanged<int>? onNavigateToTab;
+
+  const HomeScreen({super.key, this.onNavigateToTab});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -35,6 +41,8 @@ class _HomeScreenState extends State<HomeScreen> {
   final settingsKey = GlobalKey();
   final mainKey = GlobalKey();
   bool tutorialMark = false;
+
+  int _selectedIndex = 0;
 
   late TutorialCoachMark tutorialCoachMark;
 
@@ -101,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------
-  // Navigation helpers (unchanged routes/args, kept for compatibility)
+  // Navigation helpers
   // ---------------------------------------------------------------------
 
   navigateToSettings() async {
@@ -199,13 +207,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // ---------------------------------------------------------------------
-  // Gated-action helper — replaces the ~10 duplicated
-  // "if setup incomplete -> CustomDialog; else if subscription expired ->
-  // SubscriptionErrorCustomDialog; else -> proceed" blocks that used to be
-  // copy-pasted under every card's onTap.
-  // ---------------------------------------------------------------------
-
   void _handleGatedTap({
     required bool isSetupComplete,
     required VoidCallback onProceed,
@@ -253,6 +254,42 @@ class _HomeScreenState extends State<HomeScreen> {
     return "Good Evening";
   }
 
+  void _onBottomBarTabSelected(int index) {
+    setState(() {
+      _selectedIndex = index;
+    });
+
+    if (widget.onNavigateToTab != null) {
+      widget.onNavigateToTab!(index);
+      return;
+    }
+
+    switch (index) {
+      case 0:
+      // Dashboard
+        break;
+      case 1:
+      // Leads
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const LeadsScreen()),
+        );
+        break;
+      case 2:
+      // Quotations
+        navigateToQuotationList();
+        break;
+      case 3:
+      // Reports / Follow-ups
+        CommonFunctions.showWarningSnackbar(context, "Reports Coming Soon..");
+        break;
+      case 4:
+      // More
+        navigateToSettings();
+        break;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = Provider.of<ProfileProvider>(context);
@@ -265,118 +302,104 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Scaffold(
         backgroundColor: bgColor,
         body: networkStatus == NetworkStatus.online
-            ? Center(
-          child: Container(
-            alignment: Alignment.center,
-            constraints: const BoxConstraints(minWidth: 800, maxWidth: 800),
-            child: AbsorbPointer(
-              absorbing: tutorialMark,
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                      child: Column(
-                        children: [
-                          SizedBox(height: 52.h),
-                          _buildHeader(provider),
-                          SizedBox(height: 20.h),
-                          _buildCountsAndTemplates(provider),
-                          SizedBox(height: 22.h),
-                          _buildManageRow(),
-                        ],
+            ? SafeArea(
+          child: Center(
+            child: Container(
+              alignment: Alignment.center,
+              constraints: const BoxConstraints(minWidth: 800, maxWidth: 800),
+              child: AbsorbPointer(
+                absorbing: tutorialMark,
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Column(
+                    children: [
+                      _buildTopBar(),
+                      _buildWelcomeBanner(provider),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: Column(
+                          children: [
+                            SizedBox(height: 18.h),
+                            _buildQuickActionIconsRow(provider),
+                            SizedBox(height: 22.h),
+                            _buildTodaysSummary(provider),
+                            SizedBox(height: 22.h),
+                            _buildTodaysFollowUps(),
+                            SizedBox(height: 22.h),
+                            _buildSalesPipeline(provider),
+                            SizedBox(height: 18.h),
+                            _buildAIAssistantBanner(),
+                            if (!setupComplete) ...[
+                              SizedBox(height: 18.h),
+                              _buildStepsToStartCard(provider),
+                            ],
+                            SizedBox(height: 22.h),
+                            _buildManageRow(),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (!setupComplete) ...[
-                      SizedBox(height: 18.h),
-                      _buildStepsToStartCard(provider),
+                      SizedBox(height: 22.h),
+                      _buildQuickActionsPanel(provider),
                     ],
-                    SizedBox(height: 22.h),
-                    _buildQuickActionsPanel(provider),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
         )
             : const NoInternetWidget(),
+        bottomNavigationBar: _buildBottomNavigationBar(),
       ),
     );
   }
 
   // ---------------------------------------------------------------------
-  // Header: greeting + support pill
+  // Bottom Navigation Bar Widget (Image Design Match)
   // ---------------------------------------------------------------------
 
-  Widget _buildHeader(ProfileProvider provider) {
-    return FadeInWidget(
-      duration: const Duration(milliseconds: 400),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '$_greeting 👋',
-                  style: TextStyle(
-                    fontSize: 14.5.sp,
-                    color: secondary.withOpacity(0.85),
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-                SizedBox(height: 4.h),
-                Text(
-                  provider.userName,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 25.sp,
-                    color: primaryColor,
-                    letterSpacing: -0.5,
-                    height: 1.1,
-                  ),
-                ),
-              ],
-            ),
+  Widget _buildBottomNavigationBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          top: BorderSide(color: Colors.grey.shade200, width: 1),
+        ),
+      ),
+      child: BottomNavigationBar(
+        currentIndex: _selectedIndex,
+        onTap: _onBottomBarTabSelected,
+        type: BottomNavigationBarType.fixed,
+        backgroundColor: Colors.white,
+        selectedItemColor: primaryColor,
+        unselectedItemColor: Colors.grey.shade500,
+        selectedLabelStyle: TextStyle(
+          fontSize: 11.sp,
+          fontWeight: FontWeight.w700,
+        ),
+        unselectedLabelStyle: TextStyle(
+          fontSize: 11.sp,
+          fontWeight: FontWeight.w500,
+        ),
+        items: const [
+          BottomNavigationBarItem(
+            icon: Icon(Icons.home_rounded),
+            label: 'Dashboard',
           ),
-          SizedBox(width: 12.w),
-          Material(
-            color: Colors.transparent,
-            child: InkWell(
-              key: customerSupKey,
-              borderRadius: BorderRadius.circular(16.r),
-              onTap: () => Navigator.pushNamed(context, RouteNames.supportScreen),
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-                decoration: BoxDecoration(
-                  color: primaryColor.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(16.r),
-                  border: Border.all(color: primaryColor.withOpacity(0.15)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SvgPicture.asset(
-                      "assets/images/support.svg",
-                      height: 17.sp,
-                      colorFilter: ColorFilter.mode(primaryColor, BlendMode.srcIn),
-                    ),
-                    SizedBox(width: 6.w),
-                    Text(
-                      "Support",
-                      style: TextStyle(
-                        color: primaryColor,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.sp,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.people_alt_rounded),
+            label: 'Leads',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.article_rounded),
+            label: 'Quotations',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.pie_chart_rounded),
+            label: 'Reports',
+          ),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.more_horiz_rounded),
+            label: 'More',
           ),
         ],
       ),
@@ -384,85 +407,512 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------
-  // Enquiry / Quotation / Invoice counts + Templates CTA
+  // Top bar
   // ---------------------------------------------------------------------
 
-  Widget _buildCountsAndTemplates(ProfileProvider provider) {
-    return Column(
-      key: listOfDataKey,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget _buildTopBar() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
+      child: Row(
+        children: [
+          Icon(Icons.menu_rounded, color: primaryColor, size: 24.sp),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: RichText(
+              text: TextSpan(
+                children: [
+                  TextSpan(
+                    text: "Fast",
+                    style: TextStyle(
+                      color: Colors.black87,
+                      fontSize: 19.sp,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  TextSpan(
+                    text: "Quote",
+                    style: TextStyle(
+                      color: primaryColor,
+                      fontSize: 19.sp,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: customerSupKey,
+              borderRadius: BorderRadius.circular(20.r),
+              onTap: () => Navigator.pushNamed(context, RouteNames.supportScreen),
+              child: Padding(
+                padding: EdgeInsets.all(6.r),
+                child: Icon(Icons.notifications_none_rounded, color: Colors.black54, size: 22.sp),
+              ),
+            ),
+          ),
+          SizedBox(width: 8.w),
+          CircleAvatar(
+            radius: 16.r,
+            backgroundColor: primaryColor.withOpacity(0.15),
+            child: Icon(Icons.person, color: primaryColor, size: 18.sp),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Dark "Welcome back" banner
+  // ---------------------------------------------------------------------
+
+  Widget _buildWelcomeBanner(ProfileProvider provider) {
+    return FadeInWidget(
+      duration: const Duration(milliseconds: 400),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0F2A4A),
+            borderRadius: BorderRadius.circular(16.r),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Welcome back,",
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.75),
+                        fontSize: 12.5.sp,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      provider.userName.isEmpty ? "there" : provider.userName,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 19.sp,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      _greeting,
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.75),
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: 10.w),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    "Today is",
+                    style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11.sp),
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    DateFormat("d MMM yyyy, EEE").format(DateTime.now()),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5.sp,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(width: 8.w),
+              Container(
+                padding: EdgeInsets.all(8.r),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Icon(Icons.calendar_month_rounded, color: Colors.white, size: 18.sp),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Quick-action icon row
+  // ---------------------------------------------------------------------
+
+  Widget _buildQuickActionIconsRow(ProfileProvider provider) {
+    final actions = <_IconActionSpec>[
+      _IconActionSpec(
+        title: "New\nQuotation",
+        icon: Icons.add_box_rounded,
+        color: primaryColor,
+        onTap: () => _handleGatedTap(
+          isSetupComplete: provider.isQuotationFill && provider.isBusinessFill,
+          onProceed: navigateToCreateQuotation,
+          onIncompleteSetup: navigateToQuotationSettings,
+          incompleteMessage: "Fill Quotation and Business Settings first for creating Quotations.",
+        ),
+      ),
+      _IconActionSpec(
+        title: "Send via\nWhatsApp",
+        icon: Icons.chat,
+        color: const Color(0xFF25D366),
+        onTap: () => CommonFunctions.showWarningSnackbar(context, "Coming Soon.."),
+      ),
+      _IconActionSpec(
+        title: "Send via\nEmail",
+        icon: Icons.mail_rounded,
+        color: const Color(0xFFF2994A),
+        onTap: () => CommonFunctions.showWarningSnackbar(context, "Coming Soon.."),
+      ),
+      _IconActionSpec(
+        title: "New\nLead",
+        icon: Icons.person_add_alt_1_rounded,
+        color: const Color(0xFF6D28D9),
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const LeadsScreen()),
+        ),
+      ),
+      _IconActionSpec(
+        title: "Create\nPI",
+        icon: Icons.description_rounded,
+        color: const Color(0xFF16A34A),
+        onTap: () => _handleGatedTap(
+          isSetupComplete: provider.isInvoiceFill && provider.isBusinessFill,
+          onProceed: navigateToCreateInvoice,
+          onIncompleteSetup: navigateToInvoiceSettings,
+          incompleteMessage: "Fill Invoice and Business Settings first for creating Invoices.",
+        ),
+      ),
+      _IconActionSpec(
+        title: "More",
+        icon: Icons.grid_view_rounded,
+        color: greyColor,
+        onTap: navigateToSettings,
+      ),
+    ];
+
+    return FadeInWidget(
+      duration: const Duration(milliseconds: 500),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [for (final a in actions) _quickIconAction(a)],
+      ),
+    );
+  }
+
+  Widget _quickIconAction(_IconActionSpec action) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14.r),
+        onTap: action.onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              child: FadeInWidget(
-                duration: const Duration(milliseconds: 300),
-                child: ModernCountCard(
-                  count: provider.enquiryLength.toString(),
-                  title: "Enquiries",
-                  gradientColors: const [Color(0xFF8E2DE2), Color(0xFF4A00E0)],
-                  onTap: () => _handleGatedTap(
-                    isSetupComplete: provider.isBusinessFill,
-                    onProceed: navigateToEnquiryList,
-                    onIncompleteSetup: navigateToBusinessSettings,
-                    incompleteMessage:
-                    "Fill the Business Settings details first for viewing Enquiries.",
-                  ),
-                ),
+            Container(
+              padding: EdgeInsets.all(12.r),
+              decoration: BoxDecoration(
+                color: action.color.withOpacity(0.10),
+                shape: BoxShape.circle,
               ),
+              child: Icon(action.icon, color: action.color, size: 20.sp),
             ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: FadeInWidget(
-                duration: const Duration(milliseconds: 400),
-                child: ModernCountCard(
-                  count: provider.quotationLength.toString(),
-                  title: "Quotations",
-                  gradientColors: const [Color(0xFF11998E), Color(0xFF38EF7D)],
-                  onTap: () => _handleGatedTap(
-                    isSetupComplete: provider.isQuotationFill && provider.isBusinessFill,
-                    onProceed: navigateToQuotationList,
-                    onIncompleteSetup: navigateToQuotationSettings,
-                    incompleteMessage:
-                    "Fill Invoice and Business Settings first for viewing Quotations.",
-                  ),
-                ),
-              ),
-            ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: FadeInWidget(
-                duration: const Duration(milliseconds: 500),
-                child: ModernCountCard(
-                  count: provider.invoiceLength.toString(),
-                  title: "Invoices",
-                  gradientColors: const [Color(0xFF2193B0), Color(0xFF6DD5ED)],
-                  onTap: () => _handleGatedTap(
-                    isSetupComplete: provider.isInvoiceFill && provider.isBusinessFill,
-                    onProceed: navigateToInvoiceList,
-                    onIncompleteSetup: navigateToInvoiceSettings,
-                    incompleteMessage:
-                    "Fill Invoice and Business Settings first for viewing Invoices.",
-                  ),
-                ),
-              ),
+            SizedBox(height: 6.h),
+            Text(
+              action.title,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10.sp, fontWeight: FontWeight.w600, color: Colors.black87),
             ),
           ],
         ),
-        SizedBox(height: 12.h),
-        FadeInWidget(
-          duration: const Duration(milliseconds: 500),
-          child: _TemplatesBanner(
-            onTap: () => _handleGatedTap(
-              isSetupComplete: provider.isBusinessFill,
-              onProceed: navigateToSavedTemplates,
-              onIncompleteSetup: navigateToSavedTemplates,
-              incompleteMessage:
-              "Fill the Business Settings details first for viewing Enquiries.",
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // "Today's Summary"
+  // ---------------------------------------------------------------------
+
+  Widget _buildTodaysSummary(ProfileProvider provider) {
+    final stats = <_SummaryStatSpec>[
+      _SummaryStatSpec(Icons.groups_rounded, primaryColor, provider.enquiryLength.toString(), "Total Leads"),
+      _SummaryStatSpec(Icons.description_rounded, const Color(0xFF16A34A), provider.quotationLength.toString(), "Quotations"),
+      _SummaryStatSpec(Icons.currency_rupee_rounded, const Color(0xFFEA580C), "0", "Quote Value"),
+      _SummaryStatSpec(Icons.event_note_rounded, const Color(0xFF7C3AED), "0", "Follow-ups Due"),
+      _SummaryStatSpec(Icons.check_circle_rounded, const Color(0xFF2563EB), "0", "Accepted Quotes"),
+      _SummaryStatSpec(Icons.cancel_rounded, const Color(0xFFDC2626), "0", "Rejected Quotes"),
+      _SummaryStatSpec(Icons.show_chart_rounded, const Color(0xFF0D9488), "0%", "Conversion %"),
+      _SummaryStatSpec(Icons.shopping_cart_rounded, const Color(0xFF2563EB), provider.invoiceLength.toString(), "Orders Won"),
+      _SummaryStatSpec(Icons.savings_rounded, const Color(0xFF16A34A), "0", "Revenue"),
+    ];
+
+    return FadeInWidget(
+      duration: const Duration(milliseconds: 550),
+      child: Container(
+        key: listOfDataKey,
+        padding: EdgeInsets.all(14.w),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  "Today's Summary",
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.sp, color: Colors.black87),
+                ),
+                Text("View All", style: TextStyle(fontSize: 12.sp, color: primaryColor, fontWeight: FontWeight.w600)),
+              ],
             ),
+            SizedBox(height: 12.h),
+            GridView.count(
+              physics: const NeverScrollableScrollPhysics(),
+              shrinkWrap: true,
+              crossAxisCount: 3,
+              crossAxisSpacing: 8.w,
+              mainAxisSpacing: 8.h,
+              childAspectRatio: 1.15,
+              children: [for (final s in stats) _summaryStatCell(s)],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryStatCell(_SummaryStatSpec s) {
+    return Container(
+      padding: EdgeInsets.all(8.r),
+      decoration: BoxDecoration(
+        color: s.color.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(12.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(s.icon, color: s.color, size: 16.sp),
+          const Spacer(),
+          Text(s.value, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.sp, color: Colors.black87)),
+          Text(
+            s.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 9.5.sp, color: greyColor, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // "Today's Follow-ups"
+  // ---------------------------------------------------------------------
+
+  Widget _buildTodaysFollowUps() {
+    final leads = LeadModel.sampleLeads().take(3).toList();
+
+    return FadeInWidget(
+      duration: const Duration(milliseconds: 600),
+      child: Container(
+        padding: EdgeInsets.all(14.w),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  "Today's Follow-ups",
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.sp, color: Colors.black87),
+                ),
+                InkWell(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LeadsScreen()),
+                  ),
+                  child: Text("View All", style: TextStyle(fontSize: 12.sp, color: primaryColor, fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+            SizedBox(height: 6.h),
+            for (final lead in leads)
+              Padding(
+                padding: EdgeInsets.symmetric(vertical: 6.h),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 16.r,
+                      backgroundColor: primaryColor.withOpacity(0.12),
+                      child: Text(
+                        lead.initials,
+                        style: TextStyle(color: primaryColor, fontWeight: FontWeight.w800, fontSize: 11.sp),
+                      ),
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(lead.company, style: TextStyle(fontSize: 12.5.sp, fontWeight: FontWeight.w700)),
+                          Text(
+                            lead.status.label,
+                            style: TextStyle(fontSize: 11.sp, color: lead.status.color, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chat, color: const Color(0xFF25D366), size: 18.sp),
+                    SizedBox(width: 10.w),
+                    Icon(Icons.call_rounded, color: primaryColor, size: 18.sp),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // "Sales Pipeline"
+  // ---------------------------------------------------------------------
+
+  Widget _buildSalesPipeline(ProfileProvider provider) {
+    final stages = <_PipelineStageSpec>[
+      _PipelineStageSpec(Icons.groups_rounded, primaryColor, "Lead", provider.enquiryLength.toString()),
+      _PipelineStageSpec(Icons.description_rounded, const Color(0xFF16A34A), "Quotation", provider.quotationLength.toString()),
+      _PipelineStageSpec(Icons.forum_rounded, const Color(0xFFF2994A), "Follow-up", "0"),
+      _PipelineStageSpec(Icons.handshake_rounded, const Color(0xFF7C3AED), "Negotiation", "0"),
+      _PipelineStageSpec(Icons.emoji_events_rounded, const Color(0xFF16A34A), "Won", provider.invoiceLength.toString()),
+    ];
+
+    return FadeInWidget(
+      duration: const Duration(milliseconds: 650),
+      child: Container(
+        padding: EdgeInsets.all(14.w),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Sales Pipeline", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.sp, color: Colors.black87)),
+            SizedBox(height: 14.h),
+            Row(
+              children: [
+                for (int i = 0; i < stages.length; i++) ...[
+                  _pipelineStage(stages[i]),
+                  if (i != stages.length - 1)
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 2.w),
+                      child: Icon(Icons.arrow_forward_rounded, size: 14.sp, color: greyColor),
+                    ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pipelineStage(_PipelineStageSpec s) {
+    return Expanded(
+      child: Column(
+        children: [
+          Container(
+            padding: EdgeInsets.all(10.r),
+            decoration: BoxDecoration(color: s.color.withOpacity(0.10), shape: BoxShape.circle),
+            child: Icon(s.icon, color: s.color, size: 16.sp),
+          ),
+          SizedBox(height: 6.h),
+          Text(s.label, style: TextStyle(fontSize: 9.5.sp, color: greyColor, fontWeight: FontWeight.w600)),
+          Text(s.value, style: TextStyle(fontSize: 13.sp, fontWeight: FontWeight.w800, color: Colors.black87)),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // "AI Assistant"
+  // ---------------------------------------------------------------------
+
+  Widget _buildAIAssistantBanner() {
+    return FadeInWidget(
+      duration: const Duration(milliseconds: 700),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16.r),
+        onTap: () => CommonFunctions.showWarningSnackbar(context, "AI Assistant — Coming soon.."),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
+          decoration: BoxDecoration(
+            color: primaryColor.withOpacity(0.06),
+            borderRadius: BorderRadius.circular(16.r),
+            border: Border.all(color: primaryColor.withOpacity(0.15)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: EdgeInsets.all(10.r),
+                decoration: BoxDecoration(color: primaryColor.withOpacity(0.12), shape: BoxShape.circle),
+                child: Icon(Icons.smart_toy_rounded, color: primaryColor, size: 20.sp),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("AI Assistant", style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.sp)),
+                    Text(
+                      "Need help creating a quotation or follow-up message? I can help you!",
+                      style: TextStyle(fontSize: 10.5.sp, color: greyColor),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+                decoration: BoxDecoration(color: primaryColor, borderRadius: BorderRadius.circular(20.r)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.auto_awesome, color: Colors.white, size: 14),
+                    SizedBox(width: 4.w),
+                    Text("Ask AI", style: TextStyle(color: Colors.white, fontSize: 11.5.sp, fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -580,7 +1030,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // ---------------------------------------------------------------------
-  // Bottom "Quick Actions" sheet
+  // Bottom "Quick Actions" panel
   // ---------------------------------------------------------------------
 
   Widget _buildQuickActionsPanel(ProfileProvider provider) {
@@ -752,6 +1202,38 @@ class _QuickActionSpec {
   });
 }
 
+class _IconActionSpec {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  _IconActionSpec({
+    required this.title,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+}
+
+class _SummaryStatSpec {
+  final IconData icon;
+  final Color color;
+  final String value;
+  final String label;
+
+  _SummaryStatSpec(this.icon, this.color, this.value, this.label);
+}
+
+class _PipelineStageSpec {
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String value;
+
+  _PipelineStageSpec(this.icon, this.color, this.label, this.value);
+}
+
 // ---------------------------------------------------------------------
 // Reusable widgets
 // ---------------------------------------------------------------------
@@ -842,75 +1324,6 @@ class ModernCountCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           fontSize: 12.5.sp,
                           color: whiteColor.withOpacity(0.92),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Gradient "Templates" call-to-action banner (extracted from the old
-/// inline InkWell/Container/Stack block for readability + reuse).
-class _TemplatesBanner extends StatelessWidget {
-  final VoidCallback onTap;
-  const _TemplatesBanner({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14.r),
-        onTap: onTap,
-        child: Container(
-          height: 50.h,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFFF2994A), Color(0xFFF2C94C)],
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-            ),
-            borderRadius: BorderRadius.circular(14.r),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFF2994A).withOpacity(0.3),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14.r),
-            child: Stack(
-              children: [
-                Positioned(
-                  right: -10.w,
-                  top: -10.h,
-                  child: CircleAvatar(
-                    radius: 30.r,
-                    backgroundColor: Colors.white.withOpacity(0.15),
-                  ),
-                ),
-                Center(
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.style_outlined, color: whiteColor, size: 20.sp),
-                      SizedBox(width: 8.w),
-                      Text(
-                        "Templates",
-                        style: TextStyle(
-                          fontSize: 16.sp,
-                          color: whiteColor,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
                         ),
                       ),
                     ],
